@@ -41,6 +41,7 @@ Hosted บน Railway (`payment-api`, Singapore, sleep) ตั้งแต่ 20
 - [ADR-0006](08-adr/ADR-0006-railway-serverless-docker-cli-deploy.md) Railway serverless, Dockerfile, CLI deploy; CI ไม่ deploy
 - [ADR-0007](08-adr/ADR-0007-identity-rs256-jwks-trust.md) Identity RS256 ผ่าน JWKS, audience `payment-api`
 - [ADR-0008](08-adr/ADR-0008-sentry-errors-only-no-free-text.md) Sentry errors only, ไม่ส่ง free text
+- [ADR-0009](08-adr/ADR-0009-payment-domain-ownership.md) **Proposed:** platform-payment เป็นเจ้าของ payment domain, hooks-worker เป็น Stripe webhook ingress, live mode เปิดได้ด้วย flag ที่ owner อนุมัติ (แทน D8 เมื่ออนุมัติ)
 
 ## Existing docs reused
 
