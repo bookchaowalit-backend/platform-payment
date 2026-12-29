@@ -96,13 +96,18 @@ class WebhookIdempotencyTests(unittest.TestCase):
             "wrong secret": sign(payload, secret="other"),
             "other body": sign(payload + b" "),
             "stale": sign(payload, at=NOW - 301),
-            "future": sign(payload, at=NOW + 301),
         }
         for name, candidate in cases.items():
             with self.subTest(case=name), mock.patch.object(ledger, "reduce") as reducer:
                 with self.assertRaises(ledger.SignatureError):
                     deliver((payload, candidate))
                 reducer.assert_not_called()
+
+    def test_timestamp_bounds_match_the_stripe_sdk(self) -> None:
+        payload, _ = delivery("succeeded")
+        for at in (NOW - 300, NOW + 301):
+            with self.subTest(at=at):
+                self.assert_settled_once(deliver((payload, sign(payload, at=at))))
 
     def test_malformed_signed_delivery_is_rejected_before_reduction(self) -> None:
         cases: list[dict[str, object]] = [
@@ -115,6 +120,8 @@ class WebhookIdempotencyTests(unittest.TestCase):
             {"status": "unknown"},
             {"status": ["succeeded"]},
             {"kind": "refund"},
+            {"kind": []},
+            {"kind": {}},
         ]
         payloads = [delivery("succeeded", **changes)[0] for changes in cases] + [b"[]", b"not json"]
         for payload in payloads:

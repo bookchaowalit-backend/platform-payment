@@ -39,7 +39,10 @@ def validate_event(event: Mapping[str, Any]) -> None:
         value = event.get(key)
         if not isinstance(value, str) or not 1 <= len(value) <= 255:
             raise ValueError(f"invalid event {key}")
-    if event.get("kind") not in BILLING_KINDS and (
+    kind = event.get("kind")
+    if kind is not None and not isinstance(kind, str):
+        raise ValueError("invalid event kind")
+    if kind not in BILLING_KINDS and (
         type(event.get("amount")) is not int or event.get("status") not in ("pending", "failed", "succeeded")
     ):
         raise ValueError("invalid payment amount or status")
@@ -74,7 +77,7 @@ class State:
 
 
 def verify_signature(payload: bytes, header: str | None, secret: str, now: int) -> None:
-    """Check a ``t=...,v1=...`` header: HMAC-SHA256 over ``t.raw_body``, 300 s tolerance."""
+    """Check a ``t=...,v1=...`` header: HMAC-SHA256 over ``t.raw_body``, at most 300 s old."""
     if not secret:
         raise ValueError("webhook secret required")
     pairs = [part.strip().partition("=") for part in (header or "").split(",")]
@@ -85,8 +88,8 @@ def verify_signature(payload: bytes, header: str | None, secret: str, now: int) 
     expected = hmac.new(secret.encode(), stamps[0].encode() + b"." + payload, hashlib.sha256).hexdigest()
     if not any(hmac.compare_digest(expected.encode(), value.encode()) for value in signatures):
         raise SignatureError("signature mismatch")
-    if abs(now - int(stamps[0])) > TOLERANCE_SECONDS:
-        raise SignatureError("timestamp outside tolerance")
+    if int(stamps[0]) < now - TOLERANCE_SECONDS:  # like the Stripe SDK, only old stamps are refused
+        raise SignatureError("timestamp too old")
 
 
 def reduce(state: State, event: Mapping[str, Any], fingerprint: str) -> State:
