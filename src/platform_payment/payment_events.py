@@ -9,6 +9,7 @@ from .ledger import post
 from .outbox import payment_succeeded
 from .pending_webhooks import applied, context
 from .storage import fetch, inbox, transaction
+from .webhook_ledger import status_advances
 
 # A binding is written right after the provider object is created, so a short race is
 # retried; an object still unbound after this many deliveries belongs to nothing here
@@ -54,9 +55,7 @@ def handle(database, provider, event, fingerprint):
         )
         if inserted:
             status = event["status"]
-            if row["status"] != "succeeded" and (
-                status == "succeeded" or row["status"] != "failed"
-            ):
+            if status_advances(row["status"], status):
                 conn.execute(
                     "UPDATE payment_intents SET status=%s,updated_at=now() WHERE id=%s",
                     (status, row["id"]),

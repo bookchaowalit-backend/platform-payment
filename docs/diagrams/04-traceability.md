@@ -10,7 +10,7 @@ Release: ไม่มี tag หรือ GitHub release; "workflow" = job ท�
 | R3 | every provided HTTP interface declares auth; no secrets in contract | `contract.json` | `tests/test_payment_boundary.py` | `contract`, `python` |
 | R4 | `payment.http.v1-runtime`: intents, checkout, idempotency, tenant isolation | `app.py` | `runtime_tests/test_api.py` | `python` (PostgreSQL 16) |
 | R5 | webhook signature, raw body, 300 s, livemode false | `adapters.py` `verify_event` | `runtime_tests/test_api.py` (`test_stripe_signature_raw_body_livemode_and_checkout_payment_status`) | `python` |
-| R6 | gate "webhook idempotency": dedupe, out-of-order, concurrency | `payment_events.py`, `storage.py` `inbox` | `runtime_tests/test_api.py`, `test_billing.py` | `python` |
+| R6 | gate "webhook idempotency": dedupe, out-of-order, concurrency | `payment_events.py`, `storage.py` `inbox`, `webhook_ledger.py` | `tests/test_webhook_idempotency.py` (offline, pure reducer), `runtime_tests/test_api.py`, `test_billing.py` | `contract`, `python` |
 | R7 | ambiguous outcome → unknown, reconcile ≤ 20 h | `app.py` `perform`/`reconcile`, `provider_operations.py` | `test_api.py` (`test_timeout_...`, `test_concurrent_reconcilers_...`), `test_refunds.py`, `test_billing.py` | `python` |
 | R8 | `payment.table.workspace-state`: FORCE RLS, restricted role | `migrations.py`, `billing_migrations.py` | `test_api.py`, `test_readiness_grants.py` | `python` |
 | R9 | `/readyz` needs provider, grants, migrations, RLS | `app.py` `readiness` | `test_api.py` (`test_readiness_...`), `test_readiness_grants.py` | `python` |

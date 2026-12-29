@@ -16,16 +16,7 @@ Subscription invoices are provider metadata and are not posted here.
 
 from psycopg import sql
 
-JOURNALS = {
-    "payment_succeeded": (
-        ("provider_clearing", "debit"),
-        ("payment_revenue", "credit"),
-    ),
-    "refund_succeeded": (
-        ("payment_refunds", "debit"),
-        ("provider_clearing", "credit"),
-    ),
-}
+from .webhook_ledger import JOURNALS
 
 
 def post(conn, *, workspace, source_kind, source_id, intent_id, amount, currency):
