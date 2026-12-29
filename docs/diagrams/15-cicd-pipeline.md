@@ -1,12 +1,13 @@
 # 15 — CI/CD pipeline
 
-workflows ทั้งสองรันบน `push` (ทุก branch), `pull_request` และ `workflow_dispatch`; `permissions: contents: read`; concurrency ต่อ ref แบบ cancel-in-progress
+`check.yml` และ `shared-runtime.yml` รันบน `push` (ทุก branch), `pull_request` และ `workflow_dispatch`; `ci.yml` รันบน `push` และ `pull_request` เข้า `main`; ทุก workflow ใช้ `permissions: contents: read` และ concurrency ต่อ ref แบบ cancel-in-progress
 ไม่มี job ใด deploy: deploy เป็นขั้น manual `railway up` (ดู 16, 18)
 
 ```mermaid
 flowchart LR
   T["push, pull_request, workflow_dispatch"] --> CK["check.yml"]
   T --> SR["shared-runtime.yml"]
+  TM["push to main, pull_request to main"] --> CI["ci.yml: offline-check, bash scripts/check.sh"]
   subgraph CK1["check.yml"]
     C1["contract: ci-python v1.1.1, Python 3.11 and 3.12, Ruff, bash scripts/check.sh"]
     C2["python: ci-python v1.1.1, Python 3.12, uv sync frozen, Ruff, mypy, PostgreSQL service, pytest with coverage gate 87, uv build wheel"]
@@ -35,8 +36,9 @@ flowchart LR
 | `python` | same reusable workflow | `postgres: true`, `coverage-threshold: "87"` (measured 87.06% 2026-11-03), `PLATFORM_TEST_DSN="$DATABASE_URL" python -m pytest -q --cov`, `uv build --wheel` |
 | `security` | `security.yml@87dc5e1c` (v1.1.1) | shared scan (gitleaks ตาม `docs/runtime.md`) |
 | `image` | `actions/checkout@11d5960a` (v4) | build-only, 15 min timeout |
+| `offline-check` | `actions/checkout@3d3c42e5` (v7.0.1) | `ci.yml`: `bash scripts/check.sh` ด้วย Python ของ runner, 10 min timeout |
 
-Sources: `.github/workflows/check.yml`, `.github/workflows/shared-runtime.yml`, `scripts/check.sh`, `pyproject.toml`, `tests/test_build_hygiene.py`, `docs/runtime.md` §Container image + §Verification 2026-10-29, ops record: book-platforms-status (2026-11-03) (deploy recipe)
+Sources: `.github/workflows/ci.yml`, `.github/workflows/check.yml`, `.github/workflows/shared-runtime.yml`, `scripts/check.sh`, `pyproject.toml`, `tests/test_build_hygiene.py`, `docs/runtime.md` §Container image + §Verification 2026-10-29, ops record: book-platforms-status (2026-11-03) (deploy recipe)
 
 ## Open questions
 

@@ -38,7 +38,8 @@ The check validates `contract.json` against
 confirms that the README and [`docs/CONTRACT-SURFACE.md`](docs/CONTRACT-SURFACE.md)
 agree with the contract, and runs the unit tests in `tests/`. GitHub Actions
 runs the same command on every push and pull request
-(`.github/workflows/check.yml`).
+(`.github/workflows/check.yml`), and `.github/workflows/ci.yml` runs it
+directly on pushes and pull requests to `main`.
 
 `scripts/check_schema_pin.py` fails when the vendored schema no longer
 matches the sha256 pinned in `schema/book-platform.contract.v1.schema.json.sha256`
