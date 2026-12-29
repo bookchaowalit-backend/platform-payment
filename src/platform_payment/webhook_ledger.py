@@ -1,7 +1,7 @@
 """Pure settlement rules for payment webhooks: no I/O, no clock, standard library only.
 
-``JOURNALS`` and ``status_advances`` are the rules the runtime applies in
-``ledger.py`` and ``payment_events.py``. ``receive`` and ``reduce`` fold deliveries
+``JOURNALS``, ``status_advances`` and ``validate_event`` are the rules the runtime
+applies in ``ledger.py``, ``payment_events.py`` and ``app.py``. ``receive`` and ``reduce`` fold deliveries
 into an in-memory ledger with those rules, so the "webhook idempotency" gate can be
 tested without PostgreSQL or a provider. The HTTP runtime does not call them: it
 verifies with the Stripe SDK and dedupes in PostgreSQL.
@@ -24,12 +24,25 @@ JOURNALS = {
         ("provider_clearing", "credit"),
     ),
 }
+BILLING_KINDS = ("subscription_checkout", "subscription", "invoice", "refund")
 TOLERANCE_SECONDS = 300
 
 
 def status_advances(current: str, incoming: str) -> bool:
     """``succeeded`` is final; ``failed`` yields only to ``succeeded``."""
     return current != "succeeded" and (incoming == "succeeded" or current != "failed")
+
+
+def validate_event(event: Mapping[str, Any]) -> None:
+    """Refuse a verified event whose normalized shape cannot be applied."""
+    for key in ("id", "provider_object_id"):
+        value = event.get(key)
+        if not isinstance(value, str) or not 1 <= len(value) <= 255:
+            raise ValueError(f"invalid event {key}")
+    if event.get("kind") not in BILLING_KINDS and (
+        type(event.get("amount")) is not int or event.get("status") not in ("pending", "failed", "succeeded")
+    ):
+        raise ValueError("invalid payment amount or status")
 
 
 class SignatureError(ValueError):
@@ -80,7 +93,7 @@ def reduce(state: State, event: Mapping[str, Any], fingerprint: str) -> State:
     """Apply one verified, normalized payment event (the shape ``verify_event`` returns)."""
     event_id, object_id = event["id"], event["provider_object_id"]
     intent = state.intents[object_id]
-    if (event["amount"], event["currency"]) != (intent.amount, intent.currency):
+    if (event.get("amount"), event.get("currency")) != (intent.amount, intent.currency):
         raise ValueError("provider amount or currency mismatch")
     if event_id in state.inbox:
         if state.inbox[event_id] != fingerprint:
@@ -97,6 +110,12 @@ def reduce(state: State, event: Mapping[str, Any], fingerprint: str) -> State:
 
 
 def receive(state: State, payload: bytes, header: str | None, *, secret: str, now: int) -> State:
-    """Verify the raw body first; only an authentic delivery is parsed and reduced."""
+    """Verify the raw body first; only an authentic, valid payment event is reduced."""
     verify_signature(payload, header, secret, now)
-    return reduce(state, json.loads(payload), hashlib.sha256(payload).hexdigest())
+    event = json.loads(payload)
+    if not isinstance(event, dict):
+        raise ValueError("event must be an object")
+    validate_event(event)
+    if event.get("kind") is not None:
+        raise ValueError("only one-time payment events are reduced here")
+    return reduce(state, event, hashlib.sha256(payload).hexdigest())

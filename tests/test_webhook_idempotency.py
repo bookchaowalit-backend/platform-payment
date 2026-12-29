@@ -104,6 +104,28 @@ class WebhookIdempotencyTests(unittest.TestCase):
                     deliver((payload, candidate))
                 reducer.assert_not_called()
 
+    def test_malformed_signed_delivery_is_rejected_before_reduction(self) -> None:
+        cases: list[dict[str, object]] = [
+            {"id": ""},
+            {"id": None},
+            {"id": "e" * 256},
+            {"provider_object_id": ""},
+            {"amount": float(INTENT["amount"])},
+            {"amount": True},
+            {"status": "unknown"},
+            {"status": ["succeeded"]},
+            {"kind": "refund"},
+        ]
+        payloads = [delivery("succeeded", **changes)[0] for changes in cases] + [b"[]", b"not json"]
+        for payload in payloads:
+            with self.subTest(payload=payload), mock.patch.object(ledger, "reduce") as reducer:
+                state = opened()
+                with self.assertRaises(ValueError) as caught:
+                    deliver((payload, sign(payload)), state=state)
+                self.assertNotIsInstance(caught.exception, ledger.SignatureError)
+                reducer.assert_not_called()
+                self.assertEqual(state, opened())
+
     def test_conflicting_deliveries_are_refused(self) -> None:
         settled = deliver(delivery("succeeded"))
         with self.assertRaisesRegex(ValueError, "identity conflict"):
