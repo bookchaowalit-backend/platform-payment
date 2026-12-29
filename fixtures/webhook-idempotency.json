@@ -1,0 +1,22 @@
+{
+  "description": "Synthetic normalized payment events (the shape StripeProvider.verify_event returns). No customer or provider data. Tests sign the entries marked signed with a throwaway secret.",
+  "intent": {"provider_object_id": "pi_fixture_1", "amount": 1250, "currency": "thb"},
+  "deliveries": {
+    "processing": {
+      "signed": true,
+      "event": {"id": "evt_fixture_processing", "provider_object_id": "pi_fixture_1", "status": "pending", "amount": 1250, "currency": "thb"}
+    },
+    "failed": {
+      "signed": true,
+      "event": {"id": "evt_fixture_failed", "provider_object_id": "pi_fixture_1", "status": "failed", "amount": 1250, "currency": "thb"}
+    },
+    "succeeded": {
+      "signed": true,
+      "event": {"id": "evt_fixture_succeeded", "provider_object_id": "pi_fixture_1", "status": "succeeded", "amount": 1250, "currency": "thb"}
+    },
+    "unsigned": {
+      "signed": false,
+      "event": {"id": "evt_fixture_unsigned", "provider_object_id": "pi_fixture_1", "status": "succeeded", "amount": 1250, "currency": "thb"}
+    }
+  }
+}

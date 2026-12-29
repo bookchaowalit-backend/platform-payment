@@ -48,7 +48,9 @@ consumer.
 ## Migration gates
 
 - sandbox provider parity
-- webhook idempotency
+- webhook idempotency: offline evidence in `tests/test_webhook_idempotency.py`
+  (synthetic fixtures through the pure reducer in
+  `src/platform_payment/webhook_ledger.py`); no shadow parity is claimed
 - ledger rollback
 
 ## Out of scope
