@@ -13,11 +13,13 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from platform_payment.ledger import post
 from platform_payment.webhook_ledger import (
     Intent,
     SignatureError,
     State,
     reduce,
+    status_advances,
     validate_event,
     verify_signature,
 )
@@ -206,3 +208,170 @@ def test_refunds_never_exceed_the_payment_and_the_books_balance(billing, history
     assert total.get(("payment_revenue", "credit")) == paid
     assert total.get(("payment_refunds", "debit"), 0) == refunded
     assert total[("provider_clearing", "debit")] - total.get(("provider_clearing", "credit"), 0) == paid - refunded
+
+
+# --- boundaries that mutation testing showed nothing asserted -------------------
+
+
+@pytest.mark.parametrize("current,incoming,advances", [
+    ("pending", "pending", True), ("pending", "failed", True), ("pending", "succeeded", True),
+    ("failed", "pending", False), ("failed", "failed", False), ("failed", "succeeded", True),
+    ("succeeded", "pending", False), ("succeeded", "failed", False), ("succeeded", "succeeded", False),
+])
+def test_succeeded_is_final_and_failed_yields_only_to_it(current, incoming, advances):
+    assert status_advances(current, incoming) is advances
+
+
+@pytest.mark.parametrize("key", ["id", "provider_object_id"])
+@pytest.mark.parametrize("length,accepted", [(0, False), (1, True), (255, True), (256, False)])
+def test_event_identifiers_hold_one_to_255_characters(key, length, accepted):
+    value = {"id": "e", "provider_object_id": "o", "amount": 1, "status": "pending", key: "x" * length}
+    if accepted:
+        validate_event(value)
+    else:
+        with pytest.raises(ValueError):
+            validate_event(value)
+
+
+def stamp_header(stamp, payload=b"{}", key="synthetic"):
+    mac = hmac.new(key.encode(), stamp.encode() + b"." + payload, hashlib.sha256).hexdigest()
+    return f"t={stamp},v1={mac}"
+
+
+@given(extra=st.lists(st.tuples(st.sampled_from(["a", "s", "u", "v", "v0", "v2", "w", "z"]),
+                                st.sampled_from(["1", "abc", ""])), max_size=4))
+def test_unknown_schemes_in_the_signature_header_are_ignored(extra):
+    parts = [f"{key}={value}" for key, value in extra]
+    verify_signature(b"{}", ",".join([*parts, stamp_header("1000"), *parts]), "synthetic", 1000)
+
+
+@pytest.mark.parametrize("header", [
+    "t=1000",  # no signature at all
+    "v1=00",  # no timestamp
+    stamp_header("1000") + ",t=1000",  # two timestamps
+    stamp_header("10x0"),  # correctly signed but not a number
+    stamp_header("\u0661\u0660\u0660\u0660"),  # digits that are not ASCII
+])
+def test_a_malformed_signature_header_is_refused_as_a_signature_error(header):
+    with pytest.raises(SignatureError):
+        verify_signature(b"{}", header, "synthetic", 1000)
+
+
+@pytest.mark.parametrize("first,second", [("a", "b"), ("b", "a")])
+def test_one_event_id_with_two_payloads_is_a_conflict(first, second):
+    state = State({"o": Intent(100, "usd")})
+    event = {"id": "e", "provider_object_id": "o", "amount": 100, "currency": "usd", "status": "succeeded"}
+    state = reduce(state, event, first)
+    assert reduce(state, event, first) is state
+    with pytest.raises(ValueError):
+        reduce(state, event, second)
+
+
+class Recorder:
+    def __init__(self):
+        self.statements = []
+
+    def execute(self, query, params):
+        self.statements.append(params)
+
+
+@pytest.mark.parametrize("amount", [-1, 0, 1.0, True, "1", None])
+def test_the_ledger_posts_nothing_but_positive_integers(amount):
+    conn = Recorder()
+    with pytest.raises(ValueError):
+        post(conn, workspace="w", source_kind="payment_succeeded", source_id="s", intent_id="i",
+             amount=amount, currency="usd")
+    assert conn.statements == []
+
+
+@pytest.mark.parametrize("amount", [1, 2])
+def test_the_smallest_amounts_are_posted_as_two_equal_legs(amount):
+    conn = Recorder()
+    post(conn, workspace="w", source_kind="payment_succeeded", source_id="s", intent_id="i",
+         amount=amount, currency="usd")
+    [params] = conn.statements
+    assert [params[4:8], params[12:16]] == [["provider_clearing", "debit", amount, "usd"],
+                                           ["payment_revenue", "credit", amount, "usd"]]
+
+
+def settled(c, amount):
+    headers = {**OWN, "Idempotency-Key": uuid4().hex}
+    item = c.post("/v1/payment-intents", json={"amount": amount, "currency": "usd"}, headers=headers).json()
+    assert event(c, item["provider_object_id"], amount=amount).status_code == 200
+    return item
+
+
+def ask(c, item, amount, key=None):
+    return c.post(
+        f"/v1/payment-intents/{item['id']}/refunds",
+        json={"amount": amount},
+        headers={**OWN, "Idempotency-Key": uuid4().hex if key is None else key},
+    )
+
+
+def test_refund_amounts_and_keys_are_accepted_exactly_inside_their_bounds(billing):
+    c = billing[0]
+    item = settled(c, 999_999_999)
+    assert ask(c, item, 0).status_code == 422
+    assert ask(c, item, 1_000_000_000).status_code == 422
+    for key, expected in (("", 422), ("k" * 129, 422), ("k", 201), ("k" * 128, 201)):
+        assert ask(c, item, 1, key).status_code == expected, len(key)
+    assert ask(c, settled(c, 999_999_999), 999_999_999).status_code == 201
+
+
+def test_only_a_succeeded_payment_is_refundable(billing):
+    c = billing[0]
+    headers = {**OWN, "Idempotency-Key": uuid4().hex}
+    item = c.post("/v1/payment-intents", json={"amount": 100, "currency": "usd"}, headers=headers).json()
+    assert ask(c, item, 1).status_code == 409
+    assert event(c, item["provider_object_id"], amount=100, status="failed").status_code == 200
+    assert ask(c, item, 1).status_code == 409
+
+
+def test_the_refund_list_is_paged_within_its_bounds(billing):
+    c = billing[0]
+    item = settled(c, 100)
+    for _ in range(51):
+        assert ask(c, item, 1).status_code == 201
+    url = f"/v1/payment-intents/{item['id']}/refunds"
+
+    def page(query):
+        return c.get(url + query, headers=OWN)
+
+    assert len(page("").json()) == 50
+    assert len(page("?limit=1").json()) == 1
+    assert len(page("?limit=100").json()) == 51
+    assert len(page("?offset=50").json()) == 1
+    assert page("?offset=10000").json() == []
+    assert page("").json() == page("?offset=0").json()
+    for query in ("?limit=0", "?limit=101", "?offset=-1", "?offset=10001"):
+        assert page(query).status_code == 422, query
+
+
+@pytest.mark.parametrize("fields,status_code", [
+    ({"amount": 39}, 409), ({"amount": 41}, 409), ({"currency": "aud"}, 409), ({"currency": "zar"}, 409),
+    ({"amount": 40.0}, 400), ({"status": "reversed"}, 400), ({"payment_id": "aaa_other"}, 409),
+    ({"payment_id": "zzz_other"}, 409),
+])
+def test_a_refund_event_that_does_not_match_changes_nothing(billing, fields, status_code):
+    c, db, ws, _provider, _dsn = billing
+    item = settled(c, 100)
+    record = ask(c, item, 40).json()
+    value = {"status": "succeeded", "amount": 40, "currency": "usd", **fields}
+    answer = signed(c, kind="refund", object_id=record["provider_object_id"], **value)
+    assert answer.status_code == status_code, answer.text
+    with db.transaction(ws) as conn:
+        row = conn.execute(
+            "SELECT refunded_minor,reserved_refund_minor FROM payment_intents WHERE id=%s", (item["id"],)
+        ).fetchone()
+    assert tuple(row) == (0, 40)
+
+
+@pytest.mark.parametrize("amount,currency", [(99, "usd"), (101, "usd"), (100, "aud"), (100, "zar")])
+def test_a_payment_event_that_does_not_match_settles_nothing(billing, amount, currency):
+    c = billing[0]
+    headers = {**OWN, "Idempotency-Key": uuid4().hex}
+    item = c.post("/v1/payment-intents", json={"amount": 100, "currency": "usd"}, headers=headers).json()
+    answer = event(c, item["provider_object_id"], amount=amount, currency=currency)
+    assert answer.status_code == 409, answer.text
+    assert c.get(f"/v1/payment-intents/{item['id']}", headers=OWN).json()["status"] != "succeeded"

@@ -3,7 +3,7 @@
 module-path = "src/platform_payment/ledger.py"
 timeout = 120.0
 excluded-modules = []
-test-command = ".venv/bin/python -B -m pytest -x -q -p no:cacheprovider runtime_tests/test_ledger.py"
+test-command = ".venv/bin/python -B -m pytest -x -q -p no:cacheprovider runtime_tests/test_ledger.py runtime_tests/test_properties.py"
 
 [cosmic-ray.distributor]
 name = "local"
