@@ -11,7 +11,6 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from platform_backend_core import Database
-from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from platform_payment import create_app
@@ -28,6 +27,22 @@ def admin_dsn(runtime_dsn):
     return make_conninfo(runtime_dsn, options="")
 
 
+TRIGGERS = {
+    "payment_effects": (
+        "CREATE TRIGGER fault BEFORE INSERT ON payment_effects FOR EACH ROW EXECUTE FUNCTION public.fault()"
+    ),
+    "payment_ledger_entries": (
+        "CREATE TRIGGER fault BEFORE INSERT ON payment_ledger_entries FOR EACH ROW EXECUTE FUNCTION public.fault()"
+    ),
+    "payment_outbox": (
+        "CREATE TRIGGER fault BEFORE INSERT ON payment_outbox FOR EACH ROW EXECUTE FUNCTION public.fault()"
+    ),
+    "payment_bindings": (
+        "CREATE TRIGGER fault BEFORE INSERT ON payment_bindings FOR EACH ROW EXECUTE FUNCTION public.fault()"
+    ),
+}
+
+
 @contextmanager
 def fault(runtime_dsn, table, body):
     """Run ``body`` (PL/pgSQL) as ``table`` is written: in the middle of the transaction."""
@@ -36,11 +51,7 @@ def fault(runtime_dsn, table, body):
             "CREATE FUNCTION public.fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS "
             f"$$ BEGIN {body}; RETURN NEW; END $$"
         )
-        admin.execute(
-            sql.SQL("CREATE TRIGGER fault BEFORE INSERT ON {} FOR EACH ROW EXECUTE FUNCTION public.fault()").format(
-                sql.Identifier(*table.split("."))
-            )
-        )
+        admin.execute(TRIGGERS[table])
     try:
         yield
     finally:
