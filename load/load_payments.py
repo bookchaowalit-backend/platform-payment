@@ -172,7 +172,7 @@ def main() -> int:
     if not admin:
         parser.error("PLATFORM_TEST_DSN: a disposable local fixture-admin database is required")
 
-    signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    signer = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     public = signer.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )

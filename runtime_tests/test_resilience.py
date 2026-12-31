@@ -11,6 +11,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from platform_backend_core import Database
+from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from platform_payment import create_app
@@ -35,7 +36,11 @@ def fault(runtime_dsn, table, body):
             "CREATE FUNCTION public.fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS "
             f"$$ BEGIN {body}; RETURN NEW; END $$"
         )
-        admin.execute(f"CREATE TRIGGER fault BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION public.fault()")
+        admin.execute(
+            sql.SQL("CREATE TRIGGER fault BEFORE INSERT ON {} FOR EACH ROW EXECUTE FUNCTION public.fault()").format(
+                sql.Identifier(*table.split("."))
+            )
+        )
     try:
         yield
     finally:
