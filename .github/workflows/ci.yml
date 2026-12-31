@@ -23,4 +23,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Offline contract check and unit tests
-        run: bash scripts/check.sh
+        shell: bash
+        run: |
+          bash scripts/check.sh 2>&1 | tee "$RUNNER_TEMP/check.log"
+          # No test here has a reason to be skipped: fail when unittest reports one.
+          if grep -E '^(OK|FAILED) \(.*skipped=' "$RUNNER_TEMP/check.log"; then
+            echo "::error::tests were skipped"
+            exit 1
+          fi
