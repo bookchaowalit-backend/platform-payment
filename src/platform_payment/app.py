@@ -15,6 +15,7 @@ from ._sentry import CaptureErrors
 from .adapters import PaymentProvider
 from .live_mode import refuse_live_mode
 from .storage import transaction
+from .webhook_ledger import validate_event
 
 # Effective privileges used by runtime SQL; append-only effects need INSERT only.
 READINESS_PERMISSIONS = {
@@ -333,26 +334,7 @@ def create_app(
             event = adapter.verify_event(payload, signature)
             if event.get("ignore"):
                 return {"accepted": True, "ignored": True}
-            if any(
-                not isinstance(event.get(k), str) or not 1 <= len(event[k]) <= 255
-                for k in ("id", "provider_object_id")
-            ):
-                raise ValueError()
-            if event.get("kind") not in {
-                "subscription_checkout",
-                "subscription",
-                "invoice",
-                "refund",
-            } and (
-                type(event.get("amount")) is not int
-                or event.get("status")
-                not in {
-                    "pending",
-                    "failed",
-                    "succeeded",
-                }
-            ):
-                raise ValueError()
+            validate_event(event)
         except Exception:  # noqa: BLE001 - invalid signatures and payloads are redacted to 400
             raise HTTPException(400, "invalid provider event or signature") from None
         fingerprint = hashlib.sha256(payload).hexdigest()
