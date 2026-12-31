@@ -90,5 +90,14 @@ the runtime schema, then connects the application only as that restricted role.
 The fixture drops its database and role at teardown. No manual database/role
 preprovisioning is required. A second API pool uses that same restricted DSN.
 
+Property tests (`runtime_tests/test_properties.py`) and failure tests
+(`runtime_tests/test_resilience.py`) run in that same command. Two checks stay out of CI
+and need the same disposable local `PLATFORM_TEST_DSN`:
+
+```bash
+python load/load_payments.py     # 40 callers for 60 s; exits 1 on an error, p95 > 500 ms or wrong books
+python mutation/run.py          # mutation testing of the settlement, ledger and refund code (mutation/)
+```
+
 See [subscription billing and refunds](docs/billing-runtime.md) for the bounded
 billing API, catalog configuration, durable event replay and migration002 gates.

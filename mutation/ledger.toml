@@ -1,0 +1,13 @@
+# cosmic-ray: what is written to the double-entry ledger
+[cosmic-ray]
+module-path = "src/platform_payment/ledger.py"
+timeout = 120.0
+excluded-modules = []
+test-command = ".venv/bin/python -B -m pytest -x -q -p no:cacheprovider runtime_tests/test_ledger.py"
+
+[cosmic-ray.distributor]
+name = "local"
+
+[cosmic-ray.filters.operators-filter]
+# "X | None" in annotations is never run, so changing it proves nothing.
+exclude-operators = ["core/ReplaceBinaryOperator_BitOr_.*"]
